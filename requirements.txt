@@ -1,0 +1,7 @@
+python-dotenv
+fastapi
+uvicorn
+elasticsearch
+pydantic
+requests
+ollama

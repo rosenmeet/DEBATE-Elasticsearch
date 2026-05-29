@@ -1,163 +1,178 @@
 #!/usr/bin/env python3
 """
-Enrich arguments using Ollama (phi3:mini) to extract:
-- Better claim (full sentence main point)
-- Premises (supporting reasons)
-- Stance (for/against/nuanced based on argument)
+Enrich ALL CMV arguments via Ollama on the Webis SLURM cluster.
+
+Workflow:
+  1. Start Ollama on a GPU node (see TEAM_LOGIC_HANDOFF.md)
+  2. Note the gammaweb hostname, e.g. gammaweb05
+  3. python enrich_with_llm.py --url http://gammaweb05.medien.uni-weimar.de:11437 --model llama3.1:8b
+  4. Safe to kill and resume — already-enriched args are skipped automatically.
 """
+
+import argparse
 import json
-import requests
+import logging
 import time
 from pathlib import Path
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
-MODEL = "phi3:mini"
-INPUT_FILE = "arguments_top_quality.json"
-OUTPUT_FILE = "arguments_enriched.json"
+import ollama
 
-PROMPT_TEMPLATE = """Analyze this argument and extract structured information.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s  %(levelname)s  %(message)s",
+    datefmt="%H:%M:%S",
+)
+log = logging.getLogger(__name__)
 
-Topic of discussion: {topic}
+CHECKPOINT_EVERY = 50
 
-Argument: {argument}
+PROMPT_TEMPLATE = """\
+You are an argument analyst. Given a Reddit comment from r/changemyview, extract structured argument data.
+
+Debate topic (original post): {topic}
+
+Comment text:
+{argument}
 
 Extract:
-1. claim: The single main assertion (one sentence)
-2. premises: List of supporting reasons (max 4 items, each one sentence)
-3. stance: "for", "against", or "nuanced" relative to the original post topic
+1. claim  — the single strongest assertion the commenter makes (one clear sentence, max 200 chars)
+2. premises — up to 4 supporting reasons or pieces of evidence (each one sentence)
+3. stance — exactly one of: "for" (supports the OP's view), "against" (challenges it), "nuanced" (partially agrees or adds conditions)
 
-Respond ONLY with valid JSON in this exact format:
+Rules:
+- Write claim and premises in your own words if the original is unclear.
+- If the comment is too short to identify premises, return an empty list.
+- Return ONLY valid JSON — no explanation, no markdown fences.
+
 {{
   "claim": "...",
   "premises": ["...", "..."],
-  "stance": "..."
-}}
-
-JSON:"""
+  "stance": "for" | "against" | "nuanced"
+}}"""
 
 
-def call_ollama(prompt, retries=2):
-    """Call Ollama API and return generated text."""
-    for attempt in range(retries):
-        try:
-            response = requests.post(
-                OLLAMA_URL,
-                json={
-                    "model": MODEL,
-                    "prompt": prompt,
-                    "stream": False,
-                    "options": {
-                        "temperature": 0.1,
-                        "num_predict": 400,
-                    }
-                },
-                timeout=60
-            )
-            response.raise_for_status()
-            return response.json()["response"]
-        except Exception as e:
-            if attempt == retries - 1:
-                print(f"  ⚠ API error: {e}")
-                return None
-            time.sleep(2)
+def build_prompt(arg: dict) -> str:
+    return PROMPT_TEMPLATE.format(
+        topic=arg["topic"][:200],
+        argument=arg["argument"][:1500],
+    )
 
 
-def parse_llm_response(text):
-    """Extract JSON from LLM response (may have extra text)."""
+def parse_response(text: str) -> dict | None:
     if not text:
         return None
-    
-    # Find JSON block
     start = text.find("{")
     end = text.rfind("}")
     if start == -1 or end == -1:
         return None
-    
-    json_str = text[start:end + 1]
     try:
-        return json.loads(json_str)
+        return json.loads(text[start : end + 1])
     except json.JSONDecodeError:
         return None
 
 
-def enrich_argument(arg):
-    """Process single argument with Ollama."""
-    # Truncate argument to avoid context overflow
-    argument_text = arg["argument"][:1500]
-    
-    prompt = PROMPT_TEMPLATE.format(
-        topic=arg["topic"][:200],
-        argument=argument_text
+def enrich_one(client: ollama.Client, model: str, arg: dict) -> dict:
+    result = dict(arg)
+    try:
+        resp = client.generate(
+            model=model,
+            prompt=build_prompt(arg),
+            options={"temperature": 0.1, "num_predict": 512},
+        )
+        parsed = parse_response(resp.get("response", ""))
+        if parsed:
+            result["claim"] = parsed.get("claim", arg["claim"])[:300]
+            result["premises"] = parsed.get("premises", [])[:4]
+            new_stance = parsed.get("stance", "").lower()
+            if new_stance in ("for", "against", "nuanced"):
+                result["stance"] = new_stance
+            result["llm_processed"] = True
+        else:
+            result["llm_processed"] = False
+    except Exception as exc:
+        log.warning("  arg %s failed: %s", arg["id"], exc)
+        result["llm_processed"] = False
+    return result
+
+
+def save(path: str, data: list) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2)
+    Path(tmp).replace(path)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Enrich CMV arguments with Ollama")
+    parser.add_argument(
+        "--url",
+        default="http://gammaweb05.medien.uni-weimar.de:11437",
+        help="Ollama server URL (check hostname after srun)",
     )
-    
-    response = call_ollama(prompt)
-    parsed = parse_llm_response(response)
-    
-    if parsed:
-        # Update fields with LLM output
-        arg["claim"] = parsed.get("claim", arg["claim"])[:300]
-        arg["premises"] = parsed.get("premises", [])[:4]
-        new_stance = parsed.get("stance", arg["stance"]).lower()
-        if new_stance in ["for", "against", "nuanced"]:
-            arg["stance"] = new_stance
-        arg["llm_processed"] = True
+    parser.add_argument("--model", default="llama3.1:8b", help="Ollama model name")
+    parser.add_argument("--input", default="arguments_sample.json")
+    parser.add_argument("--output", default="arguments_enriched.json")
+    args = parser.parse_args()
+
+    log.info("Ollama server : %s", args.url)
+    log.info("Model         : %s", args.model)
+    log.info("Input         : %s", args.input)
+    log.info("Output        : %s", args.output)
+
+    # Load all arguments
+    with open(args.input) as f:
+        all_args = json.load(f)
+    log.info("Total arguments in input: %d", len(all_args))
+
+    # Resume: load existing output and skip already-processed IDs
+    if Path(args.output).exists():
+        with open(args.output) as f:
+            enriched = json.load(f)
+        done_ids = {a["id"] for a in enriched}
+        log.info("Resuming — %d already done, %d remaining", len(done_ids), len(all_args) - len(done_ids))
     else:
-        arg["llm_processed"] = False
-    
-    return arg
+        enriched = []
+        done_ids = set()
 
+    remaining = [a for a in all_args if a["id"] not in done_ids]
+    if not remaining:
+        log.info("Nothing left to process.")
+        return
 
-def main():
-    print(f"Loading {INPUT_FILE}...")
-    with open(INPUT_FILE, "r") as f:
-        arguments = json.load(f)
-    
-    print(f"Processing {len(arguments)} arguments with {MODEL}...")
-    print(f"Estimated time: {len(arguments) * 3 / 60:.1f} minutes")
-    print()
-    
-    enriched = []
-    start_time = time.time()
-    
-    for i, arg in enumerate(arguments):
-        result = enrich_argument(arg)
+    client = ollama.Client(host=args.url)
+
+    # Verify server is reachable before starting
+    try:
+        client.list()
+        log.info("Server reachable. Starting enrichment...")
+    except Exception as exc:
+        log.error("Cannot reach Ollama server: %s", exc)
+        return
+
+    start = time.time()
+    success = 0
+
+    for i, arg in enumerate(remaining):
+        result = enrich_one(client, args.model, arg)
         enriched.append(result)
-        
-        # Progress update every 10
-        if (i + 1) % 10 == 0:
-            elapsed = time.time() - start_time
-            avg_time = elapsed / (i + 1)
-            eta = (len(arguments) - i - 1) * avg_time
-            success_rate = sum(1 for a in enriched if a.get("llm_processed")) / len(enriched) * 100
-            print(f"  [{i+1}/{len(arguments)}] avg {avg_time:.1f}s/arg | ETA {eta/60:.1f}min | success {success_rate:.0f}%")
-        
-        # Save progress every 50 in case of crash
-        if (i + 1) % 50 == 0:
-            with open(OUTPUT_FILE, "w") as f:
-                json.dump(enriched, f, indent=2)
-    
-    # Final save
-    with open(OUTPUT_FILE, "w") as f:
-        json.dump(enriched, f, indent=2)
-    
-    total_time = time.time() - start_time
-    success = sum(1 for a in enriched if a.get("llm_processed"))
-    
-    print()
-    print(f"✓ Done!")
-    print(f"  Total time: {total_time/60:.1f} minutes")
-    print(f"  Successfully enriched: {success}/{len(enriched)}")
-    print(f"  Saved to: {OUTPUT_FILE}")
-    
-    if enriched:
-        print(f"\nSample enriched argument:")
-        sample = next((a for a in enriched if a.get("llm_processed")), enriched[0])
-        print(json.dumps({
-            "topic": sample["topic"][:80] + "...",
-            "claim": sample["claim"],
-            "premises": sample["premises"],
-            "stance": sample["stance"]
-        }, indent=2))
+        if result["llm_processed"]:
+            success += 1
+
+        if (i + 1) % CHECKPOINT_EVERY == 0:
+            save(args.output, enriched)
+            elapsed = time.time() - start
+            avg = elapsed / (i + 1)
+            eta_min = (len(remaining) - i - 1) * avg / 60
+            rate = success / (i + 1) * 100
+            log.info(
+                "[%d/%d] %.1fs/arg | ETA %.0fmin | success %.0f%%",
+                len(enriched), len(all_args), avg, eta_min, rate,
+            )
+
+    save(args.output, enriched)
+    total_min = (time.time() - start) / 60
+    log.info("Done in %.1f min. Enriched %d/%d successfully.", total_min, success, len(remaining))
+    log.info("Saved to %s", args.output)
 
 
 if __name__ == "__main__":
