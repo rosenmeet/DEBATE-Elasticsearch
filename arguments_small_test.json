@@ -1,0 +1,57 @@
+[
+  {
+    "topic": "CMV: I don't believe there is any good reason to ever feel angry about anything. I don't think it can ever help you even a little bit.",
+    "id": "cmv_0_0",
+    "responds_to": "t3_3i1y4z",
+    "claim": "When I was little, my dad would deliberately make me angry when playing football.",
+    "premises": [],
+    "argument": "When I was little, my dad would deliberately make me angry when playing football. The lesson he was trying to teach me was to direct my anger in the right way, to stop me from wanting to give up, and to do my best. That childlike sense of anguish I got from being angry and things being unfair gave me a lot of motivation.\n\nIf you had said \"There is no good reason to *react angrily*\" then you would have had a stronger case. As it stands, when it comes to social injustice, political issues, or just the unfair things that happen to people in life *feeling angry* is the starting point for something to change. A million children dying of starvation every day and because we're so desensitised we don't do anything about it. It's a tragedy. How on earth do we not want to do something? But first, you have to get angry.",
+    "stance": "against",
+    "quality_signal": false,
+    "votes_normalized": 0.01
+  },
+  {
+    "topic": "CMV: I don't believe there is any good reason to ever feel angry about anything. I don't think it can ever help you even a little bit.",
+    "id": "cmv_0_2",
+    "responds_to": "t3_3i1y4z",
+    "claim": "What you are attacked by a wild animal, and we're never in a fight before, would not anger be a good tool for fighting that animal off?",
+    "premises": [],
+    "argument": "What you are attacked by a wild animal, and we're never in a fight before, would not anger be a good tool for fighting that animal off?",
+    "stance": "nuanced",
+    "quality_signal": false,
+    "votes_normalized": 0.01
+  },
+  {
+    "topic": "CMV: I don't believe there is any good reason to ever feel angry about anything. I don't think it can ever help you even a little bit.",
+    "id": "cmv_0_3",
+    "responds_to": "t3_3i1y4z",
+    "claim": "I'm going to leave you with this quote by fantasy author Jim Butcher: \"Anger is just anger.",
+    "premises": [],
+    "argument": "I'm going to leave you with this quote by fantasy author Jim Butcher:\n\n\"Anger is just anger. It isn't good. It isn't bad. It just is. What you do with it is what matters. It's like anything else. You can use it to build or to destroy. You just have to make the choice.\"\n\nConstructive anger,\" the demon said, her voice dripping sarcasm. \n\nAlso known as passion,\" I said quietly. \"Passion has overthrown tyrants and freed prisoners and slaves. Passion has brought justice where there was savagery. Passion has created freedom where there was nothing but fear. Passion has helped souls rise from the ashes of their horrible lives and build something better, stronger, more beautiful.\"\n\nThink about people like Oskar Schindler and MLK. They saw great injustices and were angered by them. But instead of turning their anger outward and hurting people they turned it inward and used it as fuel to make the world a better place.",
+    "stance": "against",
+    "quality_signal": false,
+    "votes_normalized": 0.01
+  },
+  {
+    "topic": "CMV: I don't believe there is any good reason to ever feel angry about anything. I don't think it can ever help you even a little bit.",
+    "id": "cmv_0_4",
+    "responds_to": "t3_3i1y4z",
+    "claim": "Anger can be a helpful communication tool, specifically in terms of demonstrating how important something is to you.",
+    "premises": [],
+    "argument": "Anger can be a helpful communication tool, specifically in terms of demonstrating how important something is to you.  Especially when exercised in moderation.\n\nFor example, I try to keep a very level head and think things through.  All my friends and family know that I am exceptionally laid back and do not let things get to me.  I also don't curse.  So, if a friend ever does something that I really don't like, saying *\"goddamnit Steve shut the fuck up\"* is going to have a far more serious impact than *\"hey, please stop talking about that,\"* specifically because it's so wildly out-of-character for me.\n\nI would agree that 90% of the time, situations are better addressed without anger.  But sometimes, it can be a very important social cue in letting people know where certain lines are drawn.  It's actually pretty similar to [how puppies naturally learn not to bite](http://www.doggonesafe.com/teach_puppy_not_to_bite).",
+    "stance": "against",
+    "quality_signal": false,
+    "votes_normalized": 0.07
+  },
+  {
+    "topic": "CMV: I don't believe there is any good reason to ever feel angry about anything. I don't think it can ever help you even a little bit.",
+    "id": "cmv_0_5",
+    "responds_to": "t3_3i1y4z",
+    "claim": "one it focuses the mind and reorganizes priorities,  two, those angry can take more strain in physical things before going down while to much anger clouds your judgment and makes you reckless to much of anything is dangerous, anger is simply not an exception",
+    "premises": [],
+    "argument": "one it focuses the mind and reorganizes priorities, \n\ntwo, those angry can take more strain in physical things before going down\n\nwhile to much anger clouds your judgment and makes you reckless to much of anything is dangerous, anger is simply not an exception",
+    "stance": "nuanced",
+    "quality_signal": false,
+    "votes_normalized": 0.03
+  }
+]

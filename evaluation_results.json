@@ -1,0 +1,48 @@
+{
+  "total_queries": 10,
+  "total_results": 27,
+  "total_relevant": 23,
+  "overall_precision_at_3": 0.852,
+  "per_query": [
+    {
+      "query": "American Psychiatric Association transgender mental illness",
+      "precision": 0.0
+    },
+    {
+      "query": "government should regulate technology companies",
+      "precision": 0.333
+    },
+    {
+      "query": "free speech should have limits",
+      "precision": 1.0
+    },
+    {
+      "query": "capitalism creates inequality",
+      "precision": 0.333
+    },
+    {
+      "query": "social media harms mental health",
+      "precision": 1.0
+    },
+    {
+      "query": "climate change is caused by humans",
+      "precision": 1.0
+    },
+    {
+      "query": "eating meat is morally wrong",
+      "precision": 1.0
+    },
+    {
+      "query": "college education is too expensive",
+      "precision": 1.0
+    },
+    {
+      "query": "video games cause violence",
+      "precision": 1.0
+    },
+    {
+      "query": "artificial intelligence threatens jobs",
+      "precision": 1.0
+    }
+  ]
+}
