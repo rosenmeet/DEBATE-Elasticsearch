@@ -1,8 +1,10 @@
 # Team Elasticsearch — API Handoff for Team Logic
-##  Prerequisite
+
+## Prerequisite
 
 You must be connected to the **Webis VPN** to reach the API.  
 Once connected, `141.54.159.66` is accessible normally.
+
 ## Quick Start
 
 **Base URL:** `http://141.54.159.66:8000`
@@ -20,15 +22,28 @@ Returns: `{"status":"ok"}` — you're connected!
 
 - **4,402 arguments** from 500 CMV (Change My View) threads
 - **435 unique debate topics**
-- **1,683 quality-flagged** arguments (score >= 3, proxy for delta)
-- **241 LLM-enriched** arguments (proper claims + premises + stance)
-- **Other ~4,161** arguments have basic claims from heuristic extraction
+- **134 delta-flagged** arguments (verified via DeltaBot comment tree — these are arguments that actually changed the OP's mind)
+- **All 4,402 arguments** LLM-enriched with claims, premises, and stance via `llama3.1:8b`
+- **Vector embeddings** on every argument (384-dim, `all-MiniLM-L6-v2`) — enables semantic search
+
+---
+
+## Endpoints Overview
+
+| Method | Endpoint | What it does |
+|--------|----------|--------------|
+| `GET` | `/health` | Liveness check |
+| `GET` | `/arguments?topic=X` | All reference arguments for a topic (exact match) |
+| `POST` | `/similarity-search` | BM25 keyword search — fast, exact word matching |
+| `POST` | `/semantic-search` | Vector search — finds conceptually similar args even with different words |
+
+Interactive docs: `http://141.54.159.66:8000/docs`
 
 ---
 
 ## Endpoint 1: GET /arguments
 
-Returns all arguments matching a topic (exact match).
+Returns all reference arguments for a debate topic. Use this to build the **reference set** for coverage scoring.
 
 ### Request
 
@@ -71,16 +86,16 @@ curl "http://141.54.159.66:8000/arguments?topic=CMV%3A%20Toronto%20is%20the%20be
 |-------|------|-------------|
 | id | string | Unique argument ID (e.g., `cmv_42_3`) |
 | claim | string | Main assertion of the argument |
-| premises | list[string] | Supporting reasons (empty for non-enriched args) |
-| stance | string | `for` / `against` / `nuanced` |
-| quality_signal | bool | `true` if score >= 3 (high-quality proxy) |
-| votes_normalized | float | Comment score / 100 |
+| premises | list[string] | Supporting reasons (up to 4, LLM-extracted) |
+| stance | string | `for` / `against` / `nuanced` relative to the OP's position |
+| quality_signal | bool | `true` = argument earned a delta (verified via DeltaBot) |
+| votes_normalized | float | Reddit comment score / 100 |
 
 ---
 
 ## Endpoint 2: POST /similarity-search
 
-Returns top-N most similar arguments to your input text.
+Keyword-based (BM25) search. Fast and good when words overlap directly.
 
 ### Request
 
@@ -105,42 +120,84 @@ curl -X POST http://141.54.159.66:8000/similarity-search \
   -d '{"argument": "smoking causes lung cancer", "top_n": 3}'
 ```
 
-### Response
+### Notes
+
+- Uses Elasticsearch BM25 — higher score = more similar
+- Score is NOT normalized (relative, not 0–1)
+- Fails on synonyms: "smoking" ≠ "tobacco" → use `/semantic-search` for that
+
+---
+
+## Endpoint 3: POST /semantic-search ⭐ recommended
+
+Vector-based search using sentence embeddings. Finds conceptually similar arguments even when the exact words differ.
+
+### Request
+
+```
+POST /semantic-search
+Content-Type: application/json
+
+{
+  "argument": "<your argument text>",
+  "top_n": 5,
+  "quality_only": false
+}
+```
+
+- `argument` (required, string) — text to find matches for
+- `top_n` (optional, int, default=5, max=50) — number of results
+- `quality_only` (optional, bool, default=false) — if `true`, restricts results to delta-flagged arguments only
+
+### Example — general search
+
+```bash
+curl -X POST http://141.54.159.66:8000/semantic-search \
+  -H "Content-Type: application/json" \
+  -d '{"argument": "governments should not spy on citizens", "top_n": 3}'
+```
+
+### Example — delta-quality arguments only
+
+```bash
+curl -X POST http://141.54.159.66:8000/semantic-search \
+  -H "Content-Type: application/json" \
+  -d '{"argument": "governments should not spy on citizens", "top_n": 3, "quality_only": true}'
+```
+
+### Response (same shape as /similarity-search)
 
 ```json
 {
-  "query_argument": "smoking causes lung cancer",
+  "query_argument": "governments should not spy on citizens",
   "similar_arguments": [
     {
-      "id": "cmv_39_7",
-      "topic": "CMV: I think the effects of smoking are worth the risk",
-      "claim": "The longer you smoke, the harder it becomes to quit",
+      "id": "cmv_225_1",
+      "topic": "CMV: You have nothing to fear if you have nothing to hide",
+      "claim": "Privacy is important because it protects individuals from abuse by those in power.",
       "premises": [
-        "Nicotine dependency increases over time",
-        "Cellular damage compounds with continued use"
+        "Surveillance powers can be used by both good and bad actors.",
+        "Governments are not always trustworthy."
       ],
       "stance": "against",
-      "similarity_score": 13.76,
-      "quality_signal": true
+      "similarity_score": 1.74,
+      "quality_signal": false
     }
   ],
   "count": 3
 }
 ```
 
-### Notes on similarity_score
+### Notes on similarity_score (semantic)
 
-- Uses Elasticsearch BM25 (keyword-based ranking)
-- **Higher = more similar**
-- NOT normalized to 0-1 (relative scoring)
-- Typical good match: > 10
-- Typical great match: > 20
+- Score range: 1.0 to 2.0 (cosine similarity + 1)
+- **Higher = more similar** (2.0 = identical, 1.0 = unrelated)
+- Typical good match: > 1.5
+- Typical great match: > 1.7
 
 ---
 
-## Endpoint 3: GET /health
-
-Server health check.
+## Endpoint 4: GET /health
 
 ```bash
 curl http://141.54.159.66:8000/health
@@ -156,46 +213,51 @@ Returns: `{"status":"ok"}`
 1. Get reference arguments for the debate topic:
    GET /arguments?topic=<TOPIC>
 
-2. For each debater's extracted argument, find best matches:
-   POST /similarity-search
+2. For each debater's argument, find best matches in reference set:
+   POST /semantic-search
    Body: {"argument": "<DEBATER_ARGUMENT>", "top_n": 5}
 
-3. Compute score:
-   - Coverage = (# reference args debater addressed) / (# total reference args)
-   - Quality = average similarity_score of matches
-   - Final = coverage × quality
+3. Compute scores:
+   - Coverage  = (# reference args debater addressed) / (# total reference args)
+   - Delta     = does the best match have quality_signal=true?
+   - Votes     = votes_normalized of the best matching argument
+   - Similarity = similarity_score of the best match
 
-4. Optionally filter quality_signal=true for stronger references
+4. For high-confidence delta scoring, use quality_only=true to restrict
+   matching to the 134 verified delta arguments.
 ```
 
 ---
 
 ## Tips for Best Results
 
-- **Use natural language** — full sentences work best
-- **Don't pre-process** — send raw text from transcripts
-- **Prefer enriched args** (non-empty `premises`) for richer comparison data
-- **Check quality_signal** when picking reference set
+- **Use `/semantic-search` over `/similarity-search`** — it handles synonyms and concept-level matching
+- **Use natural language** — full sentences work best, don't pre-process
+- **Use `quality_only=true`** when you specifically need the Delta metric
+- **Use `/arguments?topic=`** to get the full reference set for coverage calculation
 
 ---
 
 ## Known Limitations
 
-| Limitation | Impact | Future Fix |
-|-----------|--------|-----------|
-| BM25 keyword search | "smoking" ≠ "tobacco" | Add vector embeddings |
-| Only 250 LLM-enriched | Others have basic claims | Run LLM longer (~24h) |
-| quality_signal is score-based | Not true delta detection | Need dataset format change |
+| Limitation | Impact |
+|-----------|--------|
+| 134 delta args across 435 topics | Not every topic has a delta-flagged reference argument |
+| Semantic search scores all 4,402 docs | Slightly slower than BM25 (~200–500ms) |
+| Topic must be exact string for `/arguments` | Use copy-paste from the dataset, not paraphrase |
 
 ---
 
 ## Troubleshooting
 
 **Connection refused?**  
-→ Ensure you're on Webis network. Test: `ping 141.54.159.66`
+→ Ensure you're on Webis VPN. Test: `ping 141.54.159.66`
 
 **Empty result on `/arguments`?**  
-→ `topic` must be an exact match. Use `/similarity-search` for fuzzy matching.
+→ `topic` must be an exact match. Copy the topic string from the dataset directly.
+
+**`quality_only=true` returns 0 results?**  
+→ No delta-flagged argument exists for that topic. Fall back to `quality_only=false`.
 
 **Slow response (> 1 sec)?**  
 → Usually ES cluster load. Contact maintainer.
@@ -204,7 +266,7 @@ Returns: `{"status":"ok"}`
 
 ## Contact
 
-- **Maintainer:** [Your Name]
+- **Maintainer:** Rosenmeet
 - **Lab machine:** webislab37 (141.54.159.66)
 - **Index name:** `wstud-rosenmeet-cmv-arguments`
 - **Source code:** `/home/joso1563/debate-elasticsearch`
