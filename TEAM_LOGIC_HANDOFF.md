@@ -195,6 +195,24 @@ curl -X POST http://141.54.159.66:8000/semantic-search \
 - Typical good match: > 1.5
 - Typical great match: > 1.7
 
+### Choosing a min_score threshold
+
+We evaluated 50 results manually across 10 queries. Key findings:
+
+| | Score range |
+|---|---|
+| Relevant results (32) | 1.44 – 1.81 |
+| Irrelevant results (18) | 1.36 – 1.65 |
+
+There is **no perfect threshold** — relevant and irrelevant results overlap between 1.44 and 1.65.
+
+**Recommended: `min_score: 1.5`** as a pragmatic middle ground.
+- Below 1.44 → almost certainly irrelevant, safe to discard
+- 1.44 – 1.65 → grey zone, treat as a weak match
+- Above 1.65 → high confidence match
+
+For the **Delta metric** specifically, use `min_score: 1.5` with `quality_only: true`. If the result count is 0, it means no verified delta argument exists for that claim — this is a valid and honest signal, not an error.
+
 ---
 
 ## Endpoint 4: GET /health
