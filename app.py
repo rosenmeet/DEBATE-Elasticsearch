@@ -2,6 +2,7 @@ from dotenv import load_dotenv
 from elasticsearch import Elasticsearch, NotFoundError, ConnectionError as ESConnectionError
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
+from sentence_transformers import SentenceTransformer
 import os
 
 load_dotenv()
@@ -18,6 +19,14 @@ es = Elasticsearch(
 )
 
 app = FastAPI(title="Debate Arguments API", version="1.0.0")
+
+_embedding_model = None
+
+def get_embedding_model() -> SentenceTransformer:
+    global _embedding_model
+    if _embedding_model is None:
+        _embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+    return _embedding_model
 
 
 # ---------------------------------------------------------------------------
@@ -62,6 +71,12 @@ class SimilarityResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
+
+
+class SemanticSearchRequest(BaseModel):
+    argument: str
+    top_n: int = Field(default=5, ge=1, le=50)
+    quality_only: bool = Field(default=False, description="Restrict to quality_signal=true arguments")
 
 
 # ---------------------------------------------------------------------------
@@ -144,6 +159,42 @@ def similarity_search(body: SimilarityRequest):
     }
     try:
         resp = es.search(index=INDEX_NAME, body=query)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail=f"Index '{INDEX_NAME}' not found.")
+    except ESConnectionError as exc:
+        raise HTTPException(status_code=503, detail=f"Elasticsearch unavailable: {exc}")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Search failed: {exc}")
+
+    hits = resp["hits"]["hits"]
+    similar = [_hit_to_similar(h) for h in hits]
+
+    return SimilarityResponse(
+        query_argument=body.argument[:100],
+        similar_arguments=similar,
+        count=len(similar),
+    )
+
+
+@app.post("/semantic-search", response_model=SimilarityResponse)
+def semantic_search(body: SemanticSearchRequest):
+    model = get_embedding_model()
+    query_vector = model.encode(
+        body.argument,
+        normalize_embeddings=True,
+    ).tolist()
+
+    knn = {
+        "field": "embedding",
+        "query_vector": query_vector,
+        "k": body.top_n,
+        "num_candidates": min(body.top_n * 10, 500),
+    }
+    if body.quality_only:
+        knn["filter"] = {"term": {"quality_signal": True}}
+
+    try:
+        resp = es.search(index=INDEX_NAME, knn=knn, size=body.top_n)
     except NotFoundError:
         raise HTTPException(status_code=404, detail=f"Index '{INDEX_NAME}' not found.")
     except ESConnectionError as exc:

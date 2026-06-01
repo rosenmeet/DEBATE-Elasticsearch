@@ -11,7 +11,7 @@ ES_USER    = os.getenv("ELASTICSEARCH_USER")
 ES_PASSWORD = os.getenv("ELASTICSEARCH_PASSWORD")
 INDEX_NAME = os.getenv("INDEX_NAME")
 
-DATA_FILE  = "arguments_enriched.json"
+DATA_FILE  = "arguments_with_embeddings.json"
 
 
 def load_documents(path: str) -> list:
