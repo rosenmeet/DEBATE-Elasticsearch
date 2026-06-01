@@ -86,12 +86,22 @@ def main():
         args = json.load(f)
     log.info("Loaded %d arguments", len(args))
 
-    id_to_idx = {a["id"]: i for i, a in enumerate(args)}
     prev_delta_count = sum(1 for a in args if a.get("quality_signal"))
-    log.info("Current quality_signal=True count: %d (vote-based)", prev_delta_count)
+    log.info("Current quality_signal=True count: %d", prev_delta_count)
+
+    # Match by argument body text (first 300 chars) — robust against thread
+    # count mismatches between different runs of prepare_data.py
+    body_to_id = {}
+    for a in args:
+        key = a.get("argument", "").strip()[:300]
+        if key:
+            body_to_id[key] = a["id"]
+    log.info("Built body index for %d arguments", len(body_to_id))
 
     delta_cmv_ids = set()
     thread_count = 0
+    matched = 0
+    unmatched_bodies = []
 
     log.info("Streaming Zenodo dataset (up to %d threads)...", MAX_THREADS)
     with requests.get(URL, stream=True, timeout=300) as r:
@@ -120,18 +130,30 @@ def main():
                 comments = thread.get("comments", [])
                 delta_reddit_ids = find_delta_ids(comments, op_author)
 
-                for idx, comment in enumerate(comments):
-                    raw_id = comment.get("id", "")
-                    if raw_id in delta_reddit_ids:
-                        cmv_id = f"cmv_{thread_count}_{idx}"
-                        if cmv_id in id_to_idx:
-                            delta_cmv_ids.add(cmv_id)
+                if delta_reddit_ids:
+                    all_by_id = {}
+                    for top in comments:
+                        for c in walk_tree(top):
+                            cid = c.get("id")
+                            if cid:
+                                all_by_id[cid] = c
+
+                    for raw_id in delta_reddit_ids:
+                        comment = all_by_id.get(raw_id)
+                        if not comment:
+                            continue
+                        body_key = comment.get("body", "").strip()[:300]
+                        if body_key in body_to_id:
+                            delta_cmv_ids.add(body_to_id[body_key])
+                            matched += 1
+                        else:
+                            unmatched_bodies.append(body_key[:80])
 
                 thread_count += 1
                 if thread_count % 100 == 0:
                     log.info(
-                        "  %d/%d threads processed, %d delta args found so far",
-                        thread_count, MAX_THREADS, len(delta_cmv_ids),
+                        "  %d/%d threads | matched: %d | unmatched: %d",
+                        thread_count, MAX_THREADS, matched, len(unmatched_bodies),
                     )
                 if thread_count >= MAX_THREADS:
                     break
@@ -140,9 +162,13 @@ def main():
                 break
 
     log.info(
-        "Streaming done. %d threads scanned, %d delta-worthy arguments found.",
-        thread_count, len(delta_cmv_ids),
+        "Streaming done. %d threads scanned. Matched: %d | Unmatched: %d",
+        thread_count, matched, len(unmatched_bodies),
     )
+    if unmatched_bodies:
+        log.info("Unmatched delta args (not in dataset — likely nested comments):")
+        for b in unmatched_bodies[:5]:
+            log.info("  - %s...", b)
 
     # Patch quality_signal
     for arg in args:
