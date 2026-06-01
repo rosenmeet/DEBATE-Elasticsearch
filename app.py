@@ -184,17 +184,24 @@ def semantic_search(body: SemanticSearchRequest):
         normalize_embeddings=True,
     ).tolist()
 
-    knn = {
-        "field": "embedding",
-        "query_vector": query_vector,
-        "k": body.top_n,
-        "num_candidates": min(body.top_n * 10, 500),
+    inner_query = (
+        {"term": {"quality_signal": True}} if body.quality_only else {"match_all": {}}
+    )
+    query = {
+        "query": {
+            "script_score": {
+                "query": inner_query,
+                "script": {
+                    "source": "cosineSimilarity(params.query_vector, 'embedding') + 1.0",
+                    "params": {"query_vector": query_vector},
+                },
+            }
+        },
+        "size": body.top_n,
     }
-    if body.quality_only:
-        knn["filter"] = {"term": {"quality_signal": True}}
 
     try:
-        resp = es.search(index=INDEX_NAME, knn=knn, size=body.top_n)
+        resp = es.search(index=INDEX_NAME, body=query)
     except NotFoundError:
         raise HTTPException(status_code=404, detail=f"Index '{INDEX_NAME}' not found.")
     except ESConnectionError as exc:
