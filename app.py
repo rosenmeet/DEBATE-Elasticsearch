@@ -77,6 +77,7 @@ class SemanticSearchRequest(BaseModel):
     argument: str
     top_n: int = Field(default=5, ge=1, le=50)
     quality_only: bool = Field(default=False, description="Restrict to quality_signal=true arguments")
+    min_score: float = Field(default=0.0, ge=0.0, le=2.0, description="Minimum similarity score (1.0–2.0). Results below this are dropped. Suggested: 1.4")
 
 
 # ---------------------------------------------------------------------------
@@ -211,6 +212,9 @@ def semantic_search(body: SemanticSearchRequest):
 
     hits = resp["hits"]["hits"]
     similar = [_hit_to_similar(h) for h in hits]
+
+    if body.min_score > 0.0:
+        similar = [a for a in similar if a.similarity_score >= body.min_score]
 
     return SimilarityResponse(
         query_argument=body.argument[:100],
