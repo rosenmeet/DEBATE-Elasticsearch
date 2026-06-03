@@ -348,20 +348,33 @@ def topic_cluster(
     model = get_embedding_model()
     topic_vec = model.encode(topic, normalize_embeddings=True).tolist()
 
-    # Find nearest argument to identify its topic_cluster_id
-    probe_query = _script_score_query(topic_vec, {"match_all": {}}, size=1)
-    probe_query["_source"] = ["topic_cluster_id", "topic"]
+    # Primary probe: BM25 on topic_text — matches topic word tokens directly,
+    # which is more reliable than embedding probe for identifying the right topic cluster.
+    bm25_probe = {
+        "query": {"match": {"topic_text": {"query": topic, "fuzziness": "AUTO"}}},
+        "size": 1,
+        "_source": ["topic_cluster_id", "topic"],
+    }
+    bm25_hits = _es_search(bm25_probe)
 
-    probe_hits = _es_search(probe_query)
-    if not probe_hits:
-        raise HTTPException(status_code=404, detail="No arguments found in index.")
+    if bm25_hits:
+        probe_src = bm25_hits[0]["_source"]
+    else:
+        # Fallback: embedding probe (semantic similarity on combined argument vectors)
+        embed_probe = _script_score_query(topic_vec, {"match_all": {}}, size=1)
+        embed_probe["_source"] = ["topic_cluster_id", "topic"]
+        embed_hits = _es_search(embed_probe)
+        if not embed_hits:
+            raise HTTPException(status_code=404, detail="No arguments found in index.")
+        probe_src = embed_hits[0]["_source"]
 
-    cluster_id = probe_hits[0]["_source"].get("topic_cluster_id", -1)
+    cluster_id  = probe_src.get("topic_cluster_id", -1)
+    matched_topic = probe_src.get("topic", topic)
 
     # Retrieve the full cluster
     if cluster_id == -1:
-        # Noise topic: fall back to exact-topic match to avoid mixing unrelated topics
-        cluster_filter: dict = {"term": {"topic": probe_hits[0]["_source"].get("topic", topic)}}
+        # Noise topic: return just this topic's arguments (no cross-topic mixing)
+        cluster_filter: dict = {"term": {"topic": matched_topic}}
     else:
         cluster_filter = {"term": {"topic_cluster_id": cluster_id}}
 
