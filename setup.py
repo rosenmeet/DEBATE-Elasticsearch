@@ -17,6 +17,7 @@ INDEX_MAPPING = {
     },
     "mappings": {
         "properties": {
+            # --- existing fields (unchanged) ---
             "topic":            {"type": "keyword"},
             "id":               {"type": "keyword"},
             "claim":            {"type": "text"},
@@ -25,12 +26,37 @@ INDEX_MAPPING = {
             "stance":           {"type": "keyword"},
             "quality_signal":   {"type": "boolean"},
             "votes_normalized": {"type": "float"},
+            # combined claim+premises vector — kept as-is for backward compat
             "embedding": {
                 "type":       "dense_vector",
                 "dims":       384,
                 "index":      True,
                 "similarity": "cosine",
             },
+
+            # --- new fields: granular embeddings ---
+            # full-text copy of topic for fuzzy match queries (exact keyword in 'topic')
+            "topic_text": {"type": "text"},
+            # claim-only vector; used via script_score in ES 7.x (no index:true needed)
+            "claim_embedding": {
+                "type": "dense_vector",
+                "dims": 384,
+            },
+            # one vector per premise, stored as raw float lists in _source;
+            # not indexed by ES 7.x (nested dense_vector ANN requires ES 8.0+);
+            # similarity computed in Python at query time (retrieve-and-rerank)
+            "premise_embeddings": {
+                "type":    "object",
+                "enabled": False,
+            },
+
+            # --- new fields: clustering ---
+            "topic_cluster_id":       {"type": "integer"},
+            "argument_cluster_id":    {"type": "integer"},
+            "cluster_quality_max":    {"type": "float"},
+            "cluster_quality_avg":    {"type": "float"},
+            "cluster_delta_fraction": {"type": "float"},
+            "cluster_member_count":   {"type": "integer"},
         }
     },
 }
