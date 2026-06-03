@@ -332,7 +332,7 @@ def topic_cluster(
     quality_aggregation: str = Query(
         default="max",
         description="Sort cluster by 'max' or 'avg' votes_normalized of each argument cluster",
-        regex="^(max|avg)$",
+        pattern="^(max|avg)$",
     ),
 ):
     """
