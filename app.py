@@ -11,11 +11,12 @@ load_dotenv()
 ES_HOST    = os.getenv("ELASTICSEARCH_HOST")
 ES_USER    = os.getenv("ELASTICSEARCH_USER")
 ES_PASSWORD = os.getenv("ELASTICSEARCH_PASSWORD")
+ES_API_KEY = os.getenv("ELASTICSEARCH_API_KEY")
 INDEX_NAME = os.getenv("INDEX_NAME")
 
 es = Elasticsearch(
     ES_HOST,
-    basic_auth=(ES_USER, ES_PASSWORD),
+    api_key=ES_API_KEY,
     verify_certs=True,
 )
 

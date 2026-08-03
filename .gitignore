@@ -1,8 +1,9 @@
 .env
 .env.*
-
 venv/
 __pycache__/
 *.pyc
 *.pyo
 *.log
+arguments_with_embeddings.json
+nohup.out
