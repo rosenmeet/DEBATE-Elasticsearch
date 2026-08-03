@@ -12,40 +12,50 @@ FastAPI + Elasticsearch service that retrieves and scores debate arguments for t
 
 ## Setup
 
-1. Clone and create a virtual environment:
+**1. Clone and create a virtual environment:**
 
-   python3 -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
 
-2. Create a .env file:
+**2. Create a `.env` file:**
 
-   ELASTICSEARCH_HOST=https://your-elasticsearch-host
-   ELASTICSEARCH_API_KEY=your-api-key
-   INDEX_NAME=your-index-name
+```env
+ELASTICSEARCH_HOST=https://your-elasticsearch-host
+ELASTICSEARCH_API_KEY=your-api-key
+INDEX_NAME=your-index-name
+```
 
-   app.py authenticates via ELASTICSEARCH_API_KEY; setup.py may additionally expect ELASTICSEARCH_USER/ELASTICSEARCH_PASSWORD depending on your cluster's auth setup.
+`app.py` authenticates via `ELASTICSEARCH_API_KEY`; `setup.py` may additionally expect `ELASTICSEARCH_USER`/`ELASTICSEARCH_PASSWORD` depending on your cluster's auth setup.
 
-3. Build the dataset (full pipeline):
+**3. Build the dataset (full pipeline):**
 
-   python3 prepare_data.py              # base top-level CMV extraction
-   python3 extract_nested_args.py       # recover nested-reply delta arguments
-   python3 enrich_with_llm.py --input arguments_nested_raw.json --output arguments_nested_enriched.json
-   python3 merge_nested_args.py
-   python3 fix_delta_signals.py
-   python3 generate_embeddings.py       # combined + claim + premise embeddings
-   python3 cluster_data.py              # topic & argument clustering
+```bash
+python3 prepare_data.py              # base top-level CMV extraction
+python3 extract_nested_args.py       # recover nested-reply delta arguments
+python3 enrich_with_llm.py --input arguments_nested_raw.json --output arguments_nested_enriched.json
+python3 merge_nested_args.py
+python3 fix_delta_signals.py
+python3 generate_embeddings.py       # combined + claim + premise embeddings
+python3 cluster_data.py              # topic & argument clustering
+```
 
-4. Create the index and load data:
+**4. Create the index and load data:**
 
-   python3 setup.py
-   python3 index_data.py
+```bash
+python3 setup.py
+python3 index_data.py
+```
 
-5. Start the API:
+**5. Start the API:**
 
-   python3 app.py
+```bash
+python3 app.py
+```
 
-Interactive docs: http://localhost:8000/docs
+Interactive docs: `http://localhost:8000/docs`
 
 ## API Endpoints
 
@@ -65,18 +75,23 @@ See TEAM_LOGIC_HANDOFF.md for full request/response examples and the recommended
 
 ## Example Requests
 
-   curl http://localhost:8000/health
+```bash
+curl http://localhost:8000/health
 
-   curl "http://localhost:8000/arguments?topic=democracy&fuzzy=true"
+curl "http://localhost:8000/arguments?topic=democracy&fuzzy=true"
 
-   curl -X POST http://localhost:8000/semantic-search -H "Content-Type: application/json" -d '{"argument": "government should be democratic", "top_n": 5, "min_score": 1.5}'
+curl -X POST http://localhost:8000/semantic-search \
+  -H "Content-Type: application/json" \
+  -d '{"argument": "government should be democratic", "top_n": 5, "min_score": 1.5}'
 
-   curl "http://localhost:8000/topic-cluster?topic=Guns%20should%20be%20banned"
+curl "http://localhost:8000/topic-cluster?topic=Guns%20should%20be%20banned"
 
-   bash test_api.sh   # smoke tests for all endpoints
+bash test_api.sh   # smoke tests for all endpoints
+```
 
 ## Architecture
 
+```
 CMV data (Zenodo)
       |
       +--> prepare_data.py -----------> top-level arguments
@@ -100,6 +115,7 @@ setup.py ------> Elasticsearch index <------ index_data.py (bulk load)
                FastAPI (app.py)
     /health  /arguments  /similarity-search  /semantic-search
     /topic-cluster  /granular-similarity  /topic-cluster-stats
+```
 
 ## File Overview
 
